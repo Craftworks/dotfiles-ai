@@ -2,7 +2,7 @@
 
 # dotfiles-ai
 
-AI 開発環境の設定リポジトリ。Cursor / Claude Code / Muse Code の3者に共有する原則・ルール・スキルの正本とし、各ツールへはここから配置する。正本はリポジトリ直下（ルールは `rules.ja/`、スキルは `skills.ja/`）に置く。ルールはプラットフォーム別ディレクトリ（`.cursor/`、`.claude/`）へ生成し、スキルはリポジトリ内にコピーを持たず、各ツールが読むホームディレクトリの置き場へ直接インストールする。
+AI 開発環境の設定リポジトリ。ルールを md と mdc にビルドし、ルールとスキルを Cursor / Claude Code の各フォルダへインストールする。正本は英語版（`rules.en/`、`skills.en/`）で、メンテナは原稿を日本語（`rules.ja/`、`skills.ja/`）で書く。ルールはプラットフォーム別ディレクトリ（`.cursor/`、`.claude/`）へ生成し、スキルはリポジトリ内にコピーを持たず、各ツールが読むホームディレクトリの置き場へ直接インストールする。
 
 本 README は英語版が正典であり、`README.ja.md` は同じコミットで同期させる（`scripts/README.md` と `scripts/README.ja.md`、`scripts/SPEC.md` と `scripts/SPEC.ja.md` の各組も同様）。
 
@@ -21,11 +21,11 @@ AI 開発環境の設定リポジトリ。Cursor / Claude Code / Muse Code の3�
 dotfiles-ai/
 ├── README.md              # 英語版
 ├── README.ja.md           # 本ファイル（日本語版）
-├── rules.ja/              # ルールの正本：ルールごとに1ディレクトリ（body.md、meta.json）
+├── rules.ja/              # ルールの原稿：ルールごとに1ディレクトリ（body.md、meta.json）
 ├── rules.en/              # ルールの英語版（翻訳で生成）
-├── skills.ja/             # スキルの正本：スキルごとに1ディレクトリ（SKILL.md）
+├── skills.ja/             # スキルの原稿：スキルごとに1ディレクトリ（SKILL.md）
 ├── skills.en/             # スキルの英語版（翻訳で生成）
-├── scripts/               # 正本を処理する生成スクリプト（契約は scripts/SPEC.ja.md、使い方は scripts/README.ja.md）
+├── scripts/               # 原稿を処理する生成スクリプト（契約は scripts/SPEC.ja.md、使い方は scripts/README.ja.md）
 ├── .cursor/
 │   └── rules/             # Cursor ルール（.mdc）と、その索引 README.md
 └── .claude/               # Claude Code 側の設定をここへ
@@ -34,7 +34,7 @@ dotfiles-ai/
 ## 原則の共有方法
 
 - **スキル**は Agent Skills 標準（`SKILL.md`）で3者にそのまま共有できる。Claude Code は `~/.claude/skills/`、Cursor は `~/.cursor/skills/` のほか互換パスとして `~/.claude/skills/` も読む
-- **ルール**は形式がプラットフォームごとに異なる（Cursor は `.mdc`、Claude Code は `CLAUDE.md` と `paths:` つきルール、muse は素の Markdown）。正本は `rules.ja/` に置く：ルールごとに `body.md`（本文）と `meta.json`（description と、プラットフォーム固有項目を名前空間に分けたもの）に分離している。各形式への生成は `scripts/build-rules` が正本から行い、そのファイルのホームへのリンクは `scripts/install-rules` が行い、スキルのインストールは `scripts/install-skills` が行う。ルールとスキルはホームディレクトリへのインストール（`~/.claude/rules/`、`~/.cursor/rules/`、`~/.claude/skills/`、`~/.cursor/skills/`）から効き、このリポジトリは正本とスクリプトだけを持ち、プロジェクトレベルのルールやスキルは持たない。編集は正本に対して行い、生成物やインストール済みのファイルは編集しない。英語版などの他言語版（`rules.en/` と `skills.en/`）は `scripts/translate-rules` と `scripts/translate-skills` が正本から生成し、正本は日本語のままにする。`scripts/build-rules` と配置スクリプトは `--lang`（既定は `en`）を取り、読む人は自分の言語の版を生成・配置できる
+- **ルール**は形式がプラットフォームごとに異なる（Cursor は `.mdc`、Claude Code は `CLAUDE.md` と `paths:` つきルール、muse は素の Markdown）。原稿は `rules.ja/` に置く：ルールごとに `body.md`（本文）と `meta.json`（description と、プラットフォーム固有項目を名前空間に分けたもの）に分離している。各形式への生成は `scripts/build-rules` が選んだ版から行い、そのファイルのホームへのリンクは `scripts/install-rules` が行い、スキルのインストールは `scripts/install-skills` が行う。ルールとスキルはホームディレクトリへのインストール（`~/.claude/rules/`、`~/.cursor/rules/`、`~/.claude/skills/`、`~/.cursor/skills/`）から効き、このリポジトリはルールとスキルの各版とスクリプトだけを持ち、プロジェクトレベルのルールやスキルは持たない。編集は原稿に対して行い、生成物やインストール済みのファイルは編集しない。英語版などの他言語版（`rules.en/` と `skills.en/`）は `scripts/translate-rules` と `scripts/translate-skills` が原稿から生成し、原稿は日本語のままにする。`scripts/build-rules` とインストールスクリプトは `--lang`（既定は `en`）を取り、読む人は自分の言語の版を生成・インストールできる
 
 ## 運用原則
 

@@ -2,7 +2,7 @@
 
 This SPEC is the specification of the scripts directory.
 
-It holds the scripts that process the language editions of the rules and skills: `build-rules`, `install-rules`, `install-skills`, `translate-rules`, and `translate-skills` (all implemented). The canonical sources are `rules.ja/` and `skills.ja/`; further editions (for example `rules.en/` and `skills.en/`) are generated from them by the translate scripts. Each script's purpose and options are in its `--help`.
+It holds the scripts that process the language editions of the rules and skills: `build-rules`, `install-rules`, `install-skills`, `translate-rules`, and `translate-skills` (all implemented). The drafts are `rules.ja/` and `skills.ja/`; the canonical editions (`rules.en/` and `skills.en/`) are generated from them by the translate scripts. Each script's purpose and options are in its `--help`.
 
 Common to every script (the sections below do not repeat it):
 
@@ -11,7 +11,7 @@ Common to every script (the sections below do not repeat it):
 - A run that fails writes, creates, repairs, and removes nothing: all inputs are validated before the first change. Each error names the unit (rule, skill, or file), the cause, and the next action. Exact wording is fixed by the tests
 - Reporting is part of the contract: a normal run prints a summary and every path it wrote or linked, and a successful `--check` says what it checked and that it wrote nothing. Silent success is a defect because it looks like nothing happened. A failed `--check` names each problem at the unit the operator acts on, and names a missing or empty directory once
 - Rerunning a script on its own output changes nothing (idempotent)
-- Building and installing rules are done back to back with the same `--lang`, because deliverables do not record which language they were built from
+- Building and installing rules are done back to back with the same `--lang`, because generated files do not record which language they were built from
 - The details of behavior (error text, report format, cases) are stated in the code, and the tests under `scripts/tests/` check them independently. They run each script as a subprocess inside a temporary repository. A shared module is tested directly. The automated tests never call the real `claude`
 
 ## build-rules
@@ -21,7 +21,7 @@ Purpose: generate `.cursor/rules/<name>.mdc` and `.claude/rules/<name>.md` from 
 Contract:
 
 - The input is the selected edition only. The output is a pure function of the input: the same input always produces the same bytes
-- Generated files carry no marker header. Drift from the canonical sources is detected by `--check`, not by text inside the file
+- Generated files carry no marker header. Drift from the selected edition is detected by `--check`, not by text inside the file
 - All rules are validated first by `scripts/rule_source.py`, shared with translate-rules, so a rule is valid for both or for neither
 
 Non-goals: translation, installation into the home directory, git operations, watch mode, incremental processing.
@@ -37,19 +37,19 @@ Done conditions:
 
 ## install-skills and install-rules
 
-Purpose: link the skills of the sources listed in `skill-sources.json` (install-skills) or the deliverables `build-rules` wrote (install-rules) into the home directories of Cursor and Claude, one symbolic link per skill or file. Installation never copies and never generates, so the repository stays the only real files and editing a source takes effect without reinstalling. `--tool` narrows a run to one destination; the unselected destination is not created, read, or reported, and a problem there does not affect the run.
+Purpose: link the skills of the sources listed in `skill-sources.json` (install-skills) or the generated files `build-rules` wrote (install-rules) into the home directories of Cursor and Claude, one symbolic link per skill or file. Installation never copies and never generates, so the repository stays the only real files and editing a source takes effect without reinstalling. `--tool` narrows a run to one destination; the unselected destination is not created, read, or reported, and a problem there does not affect the run.
 
 Contract:
 
-- The script owns only symbolic links that point into this repository: any `skills.<lang>/` and any source listed in `skill-sources.json` for install-skills, a deliverable under `.cursor/rules/` or `.claude/rules/` for install-rules. It never creates, overwrites, or deletes a real file or directory, and never touches a link that points elsewhere. Entries owned by others (for example `~/.claude/skills/synced/`, where Claude Code keeps skills synced from the user's claude.ai account) are outside its management
+- The script owns only symbolic links that point into this repository: any `skills.<lang>/` and any source listed in `skill-sources.json` for install-skills, a generated file under `.cursor/rules/` or `.claude/rules/` for install-rules. It never creates, overwrites, or deletes a real file or directory, and never touches a link that points elsewhere. Entries owned by others (for example `~/.claude/skills/synced/`, where Claude Code keeps skills synced from the user's claude.ai account) are outside its management
 - Link targets are absolute paths under the repository. If the repository moves, the links break; `--check` reports them and a normal run repairs them
 - A destination entry that blocks a link (a real file or directory, or a link pointing at something the script does not own) is a conflict. Conflicts are detected before anything is changed
 - A link the script owns whose skill is no longer supplied is stale: a normal run removes it, `--check` reports it. The repository's files stay
 - install-skills sources: `skill-sources.json` at the repository root is the only list of where skills come from; without it the run fails. A source is a path inside the repository. A path with `{lang}` names the selected edition and supplies every subdirectory. A source with a `manifest` (an upstream submodule) supplies the skills listed in that plugin.json's `skills`, minus `exclude`. `exclude` may only name listed skills, so a stale exclusion surfaces when the pin moves. Upstream skills are the same under every `--lang`. A missing manifest means the submodule is not initialized, and the error says to initialize it
 - install-skills: two sources supplying the same name is an error that changes nothing; the source written first in the file (this repository's own) is the one that renames. A link into a different source or edition than the one supplying the skill is repaired by a normal run and reported as `differs` by `--check`. Every supplied skill is validated by `scripts/skill_source.py` (shared with translate-skills), which reads frontmatter as simple `key: value` lines with no YAML library. A skill named `synced` (any capitalisation) is rejected when `claude` is a selected destination, because Claude Code reserves that name; with `--tool cursor` only, it is an ordinary skill
-- install-rules: the set of rules is the subdirectories of `rules.<lang>/`. For each selected destination the deliverable must already exist; a missing one is an error that says to run `build-rules`
+- install-rules: the set of rules is the subdirectories of `rules.<lang>/`. For each selected destination the generated file must already exist; a missing one is an error that says to run `build-rules`
 
-Non-goals: copying files, deleting real files or directories, managing plugin skills or claude.ai-synced skills, translation, watch mode, Windows support. install-skills does not install rules; install-rules does not generate or delete deliverables.
+Non-goals: copying files, deleting real files or directories, managing plugin skills or claude.ai-synced skills, translation, watch mode, Windows support. install-skills does not install rules; install-rules does not generate or delete generated files.
 
 Done conditions:
 

@@ -2,7 +2,7 @@
 
 # scripts
 
-このリポジトリのルールとスキルの言語版を処理するスクリプト群。正本は `rules.ja/` と `skills.ja/` で、他の版（`rules.en/` や `skills.en/` など）は翻訳スクリプトが正本から生成する。実行はすべてリポジトリのルートから行う。
+このリポジトリのルールとスキルの言語版を処理するスクリプト群。原稿は `rules.ja/` と `skills.ja/` で、正本（`rules.en/` と `skills.en/`）は翻訳スクリプトが原稿から生成する。実行はすべてリポジトリのルートから行う。
 
 各スクリプトの契約（オプション、エラー文面、報告形式、テスト）の正本は [SPEC.ja.md](SPEC.ja.md)（英語版は [SPEC.md](SPEC.md)）。この README では繰り返さない。
 
@@ -22,13 +22,13 @@
 
 clone した後に一度 `git submodule update --init` を実行する。install-skills は上流のスキルを submodule からリンクするため。
 
-1. 正本（`rules.ja/` か `skills.ja/`）を編集してコミットする
+1. 原稿（`rules.ja/` か `skills.ja/`）を編集してコミットする
 2. 翻訳する：`scripts/translate-rules` と `scripts/translate-skills`。`rules.en/` と `skills.en/` の変更を確認してコミットする
 3. ルールファイルを生成する：`scripts/build-rules --lang en`
-4. 配置する：`scripts/install-rules --lang en` と `scripts/install-skills --lang en`
+4. インストールする：`scripts/install-rules --lang en` と `scripts/install-skills --lang en`
 5. 確認する：`build-rules`、`install-rules`、`install-skills` を `--check` 付きでもう一度実行する
 
-ルール版の生成と配置は、同じ `--lang` で続けて行う。
+ルール版の生成とインストールは、同じ `--lang` で続けて行う。
 
 ## テストの回し方
 

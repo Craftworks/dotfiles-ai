@@ -2,7 +2,7 @@ English | [日本語](README.ja.md)
 
 # scripts
 
-Scripts that process the language editions of the rules and skills in this repository. The canonical sources are `rules.ja/` and `skills.ja/`; other editions (such as `rules.en/` and `skills.en/`) are generated from them by the translate scripts. Run everything from the repository root.
+Scripts that process the language editions of the rules and skills in this repository. The drafts are `rules.ja/` and `skills.ja/`; the canonical editions (`rules.en/` and `skills.en/`) are generated from them by the translate scripts. Run everything from the repository root.
 
 The contract of each script (options, error messages, reporting, tests) is in [SPEC.md](SPEC.md). This README does not repeat it.
 
@@ -22,7 +22,7 @@ The contract of each script (options, error messages, reporting, tests) is in [S
 
 After cloning, run `git submodule update --init` once: install-skills links the upstream skills from the submodule.
 
-1. Edit the canonical source (`rules.ja/` or `skills.ja/`) and commit it
+1. Edit the draft (`rules.ja/` or `skills.ja/`) and commit it
 2. Translate: `scripts/translate-rules` and `scripts/translate-skills`, then review and commit the changes under `rules.en/` and `skills.en/`
 3. Build the rule files: `scripts/build-rules --lang en`
 4. Install: `scripts/install-rules --lang en` and `scripts/install-skills --lang en`
