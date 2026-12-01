@@ -44,3 +44,7 @@
 ## Maintaining rules and skills
 
 - Add a line to a rule or skill only in response to an observed failure. Put judgment mistakes into one line of a rule or skill, repeated tasks into a skill, and rules with no exceptions into hooks, linters, or types
+
+## Stage transitions
+
+- When a skill's work is finished, hand over that skill's deliverable and stop. Make any proposal to move on to the next stage (specification, ticketing, implementation) a separate question from the confirmation of completion, and if any stage would be skipped, name it explicitly
