@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""Install skills.<lang> into the home skill directories as symbolic links."""
+"""Install the skills of every source in skill-sources.json into the home
+skill directories as symbolic links."""
 
 import argparse
+import json
 import sys
-from pathlib import Path
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
 
 from options import OptionError, language, once
 from skill_source import load_skill_md, missing_skills
@@ -13,6 +16,23 @@ CHECK_NEXT = (
     "run without --check to install the links; "
     "conflicting entries must be removed by hand."
 )
+SOURCES_FILE = "skill-sources.json"
+SOURCE_KEYS = {"path", "manifest", "exclude"}
+LANG_FIELD = "{lang}"
+
+
+@dataclass(frozen=True)
+class Source:
+    """One entry of skill-sources.json with {lang} filled in.
+
+    label is the path relative to the repository root. per_edition is true
+    for a path written with {lang} (a skills.<lang> edition of this
+    repository); any other path is fixed, such as an upstream submodule.
+    """
+
+    label: str
+    per_edition: bool
+    skills: tuple[Path, ...]
 
 
 def is_edition(name: str) -> bool:
@@ -20,17 +40,146 @@ def is_edition(name: str) -> bool:
     return name.startswith("skills.") and len(name) > len("skills.")
 
 
-def managed_symlink(root: Path, skill: str, link: Path) -> bool:
+def source_path(raw: object) -> PurePosixPath | str:
+    """The path of a source entry, or the error line. It must stay inside
+    the repository, because it becomes the target of a home link."""
+    if not isinstance(raw, str) or raw == "":
+        return f"{SOURCES_FILE}: path must be a non-empty string. set path"
+    path = PurePosixPath(raw)
+    if path.is_absolute() or ".." in path.parts or "\\" in raw:
+        return (f'{SOURCES_FILE}: path "{raw}" leaves the repository. '
+                "use a relative path inside the repository")
+    return path
+
+
+def manifest_skills(root: Path, label: str, entry: dict) -> list[Path] | str:
+    """The skill directories a manifest source supplies, or the error line.
+
+    The manifest is a plugin.json whose "skills" array lists skill
+    directories relative to the source. exclude names skills to leave out;
+    each must be listed, so a stale exclude is caught when the pin moves.
+    """
+    directory = root / label
+    manifest = entry["manifest"]
+    manifest_path = source_path(manifest)
+    if isinstance(manifest_path, str):
+        return manifest_path
+    path = directory / manifest_path
+    if not path.is_file():
+        return (f"{label}: missing {manifest}. "
+                "run git submodule update --init")
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as error:
+        return f"{label}: {manifest} is not valid JSON ({error}). fix {manifest}"
+    listed = data.get("skills") if isinstance(data, dict) else None
+    if not isinstance(listed, list) or not all(isinstance(p, str) for p in listed):
+        return (f'{label}: {manifest} has no "skills" list of strings. '
+                f"check that {label} is the expected repository")
+    skills: list[Path] = []
+    for raw in listed:
+        relative = source_path(raw)
+        if isinstance(relative, str):
+            return f'{label}: {manifest} lists "{raw}" outside {label}. fix the pin'
+        skill = directory / relative
+        if not skill.is_dir():
+            return f'{label}: {manifest} lists "{raw}", which is missing. fix the pin'
+        skills.append(skill)
+    exclude = entry.get("exclude", [])
+    if not isinstance(exclude, list) or not all(isinstance(n, str) for n in exclude):
+        return f"{SOURCES_FILE}: exclude of {label} must be a list of names. fix exclude"
+    names = {skill.name for skill in skills}
+    for name in exclude:
+        if name not in names:
+            return (f'{label}: exclude names "{name}", which {manifest} does not list. '
+                    "remove it from exclude")
+    return [skill for skill in skills if skill.name not in exclude]
+
+
+def read_sources(root: Path, lang: str) -> list[Source] | str:
+    """The sources of skill-sources.json for the selected edition, or the
+    error line. The file is the only list of where skills come from."""
+    path = root / SOURCES_FILE
+    if not path.is_file():
+        return f"{SOURCES_FILE}: missing {SOURCES_FILE}. create it at the repository root"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as error:
+        return f"{SOURCES_FILE}: not valid JSON ({error}). fix {SOURCES_FILE}"
+    if not isinstance(data, list) or not data:
+        return f"{SOURCES_FILE}: must be a non-empty list of sources. fix {SOURCES_FILE}"
+    sources: list[Source] = []
+    for entry in data:
+        if not isinstance(entry, dict):
+            return f"{SOURCES_FILE}: each source must be an object. fix {SOURCES_FILE}"
+        unknown = sorted(set(entry) - SOURCE_KEYS)
+        if unknown:
+            return (f'{SOURCES_FILE}: unknown key "{unknown[0]}". '
+                    f"use only {', '.join(sorted(SOURCE_KEYS))}")
+        raw = source_path(entry.get("path"))
+        if isinstance(raw, str):
+            return raw
+        per_edition = LANG_FIELD in str(raw)
+        label = str(raw).replace(LANG_FIELD, lang)
+        if "exclude" in entry and "manifest" not in entry:
+            return f"{SOURCES_FILE}: exclude of {label} needs a manifest. add manifest or remove exclude"
+        if "manifest" in entry:
+            skills = manifest_skills(root, label, entry)
+            if isinstance(skills, str):
+                return skills
+        else:
+            directory = root / label
+            if not directory.is_dir():
+                if per_edition:
+                    return missing_skills(lang)
+                return f"{label}: missing {label}. create {label}"
+            skills = [p for p in directory.iterdir() if p.is_dir()]
+        sources.append(Source(label, per_edition, tuple(skills)))
+    return sources
+
+
+def supplied_skills(sources: list[Source]) -> tuple[list[Path], list[str]]:
+    """Every supplied skill directory in name order, and one error line per
+    name that two sources supply. The earlier source in the file is this
+    repository's own, and it is the one that renames."""
+    owner: dict[str, tuple[str, Path]] = {}
+    errors: list[str] = []
+    for source in sources:
+        for skill in source.skills:
+            if skill.name in owner:
+                first = owner[skill.name][0]
+                errors.append(
+                    f"{skill.name}: supplied by both {first} and {source.label}. "
+                    f"rename the skill in {first}"
+                )
+                continue
+            owner[skill.name] = (source.label, skill)
+    return [owner[name][1] for name in sorted(owner)], errors
+
+
+def fixed_parts(sources: list[Source]) -> list[tuple[str, ...]]:
+    """Path components of the fixed sources, for recognising owned links."""
+    return [PurePosixPath(s.label).parts for s in sources if not s.per_edition]
+
+
+def contains(parts: tuple[str, ...], run: tuple[str, ...]) -> bool:
+    return any(parts[i:i + len(run)] == run for i in range(len(parts) - len(run) + 1))
+
+
+def managed_symlink(root: Path, fixed: list[tuple[str, ...]], skill: str, link: Path) -> bool:
     """A symlink this script may repair: it already names a skill of some
-    skills.<lang> edition (of this repository, or of where it used to be)."""
+    source (of this repository, or of where it used to be)."""
     actual = link.readlink()
-    if skill_target_name(root, actual) is not None:
+    if skill_target_name(root, fixed, actual) is not None:
         return True
     parts = actual.parts
-    return len(parts) >= 2 and is_edition(parts[-2]) and parts[-1] == skill
+    if len(parts) >= 2 and is_edition(parts[-2]) and parts[-1] == skill:
+        return True
+    return parts[-1:] == (skill,) and any(contains(parts[:-1], run) for run in fixed)
 
 
-def conflicts(root: Path, home: Path, skills: list[Path], destinations: tuple[str, ...]) -> list[str]:
+def conflicts(root: Path, fixed: list[tuple[str, ...]], home: Path,
+              skills: list[Path], destinations: tuple[str, ...]) -> list[str]:
     found: list[str] = []
     for dest in destinations:
         directory = home / dest
@@ -38,7 +187,7 @@ def conflicts(root: Path, home: Path, skills: list[Path], destinations: tuple[st
             continue
         for skill in skills:
             link = directory / skill.name
-            if link.is_symlink() and managed_symlink(root, skill.name, link):
+            if link.is_symlink() and managed_symlink(root, fixed, skill.name, link):
                 continue
             if not link.exists() and not link.is_symlink():
                 continue
@@ -64,32 +213,41 @@ def validate(skills: list[Path], destinations: tuple[str, ...]) -> list[str]:
     return errors
 
 
-def skill_target_name(root: Path, target: Path) -> str | None:
+def skill_target_name(root: Path, fixed: list[tuple[str, ...]], target: Path) -> str | None:
     """Return the skill name if target points into one of this root's
-    skills.<lang> editions."""
+    skills.<lang> editions or fixed sources."""
     try:
         relative = target.relative_to(root)
     except ValueError:
         return None
-    if len(relative.parts) < 2 or not is_edition(relative.parts[0]):
-        return None
-    return relative.parts[1]
+    parts = relative.parts
+    if len(parts) >= 2 and is_edition(parts[0]):
+        return parts[1]
+    for run in fixed:
+        if len(parts) > len(run) and parts[:len(run)] == run:
+            return parts[-1]
+    return None
 
 
-def owned_skill_name(root: Path, target: Path) -> str | None:
+def owned_skill_name(root: Path, fixed: list[tuple[str, ...]], target: Path) -> str | None:
     """Skill name for a link this repository owns, including one left by a move."""
-    pointed = skill_target_name(root, target)
+    pointed = skill_target_name(root, fixed, target)
     if pointed is not None:
         return pointed
     parts = target.parts
     if len(parts) >= 2 and is_edition(parts[-2]):
+        return parts[-1]
+    if any(contains(parts[:-1], run) for run in fixed):
         return parts[-1]
     return None
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Link skills.<lang> into the home skill directories.",
+        description=(
+            f"Link the skills of every source in {SOURCES_FILE} "
+            "(skills.<lang> and upstream submodules) into the home skill directories."
+        ),
     )
     parser.add_argument(
         "--home",
@@ -127,12 +285,15 @@ def main(argv: list[str] | None = None) -> int:
     destinations = DESTINATIONS if tool is None else (f".{tool}/skills",)
     root = Path(__file__).resolve().parent.parent
     home = Path(args.home)
-    skills_dir = root / f"skills.{lang}"
-    if not skills_dir.is_dir():
-        print(missing_skills(lang), file=sys.stderr)
+    sources = read_sources(root, lang)
+    if isinstance(sources, str):
+        print(sources, file=sys.stderr)
         return 1
-    skills = sorted(p for p in skills_dir.iterdir() if p.is_dir())
-    errors = validate(skills, destinations)
+    fixed = fixed_parts(sources)
+    labels = ", ".join(source.label for source in sources)
+    skills, errors = supplied_skills(sources)
+    if not errors:
+        errors = validate(skills, destinations)
     if errors:
         for line in errors:
             print(line, file=sys.stderr)
@@ -148,15 +309,12 @@ def main(argv: list[str] | None = None) -> int:
             for skill in skills:
                 rel = f"{dest}/{skill.name}"
                 link = directory / skill.name
-                target = skills_dir / skill.name
-                if link.is_symlink() and link.readlink() == target:
+                if link.is_symlink() and link.readlink() == skill:
                     paths.append(rel)
                 elif not link.exists() and not link.is_symlink():
                     problems.append(f"missing: {rel}")
-                elif link.is_symlink() and managed_symlink(root, skill.name, link):
+                elif link.is_symlink() and managed_symlink(root, fixed, skill.name, link):
                     problems.append(f"differs: {rel}")
-                elif link.is_symlink():
-                    problems.append(f"conflict: {rel}")
                 else:
                     problems.append(f"conflict: {rel}")
         names = {skill.name for skill in skills}
@@ -167,13 +325,13 @@ def main(argv: list[str] | None = None) -> int:
             for entry in sorted(directory.iterdir()):
                 if not entry.is_symlink():
                     continue
-                pointed = owned_skill_name(root, entry.readlink())
+                pointed = owned_skill_name(root, fixed, entry.readlink())
                 if pointed is None or pointed in names:
                     continue
                 problems.append(f"stale: {dest}/{entry.name}")
         if problems:
             print(
-                f"links do not match skills.{lang}. --check changes nothing.",
+                f"links do not match {labels}. --check changes nothing.",
                 file=sys.stderr,
             )
             for line in problems:
@@ -181,13 +339,13 @@ def main(argv: list[str] | None = None) -> int:
             print(CHECK_NEXT, file=sys.stderr)
             return 1
         print(
-            f"checked {len(paths)} links from skills.{lang} under {home}; "
+            f"checked {len(paths)} links from {labels} under {home}; "
             "all match; wrote nothing"
         )
         for path in paths:
             print(path)
         return 0
-    found = conflicts(root, home, skills, destinations)
+    found = conflicts(root, fixed, home, skills, destinations)
     if found:
         for line in found:
             print(line, file=sys.stderr)
@@ -201,22 +359,21 @@ def main(argv: list[str] | None = None) -> int:
         for entry in sorted(directory.iterdir()):
             if not entry.is_symlink():
                 continue
-            pointed = owned_skill_name(root, entry.readlink())
+            pointed = owned_skill_name(root, fixed, entry.readlink())
             if pointed is None or pointed in names:
                 continue
             entry.unlink()
             removed.append(f"{dest}/{entry.name}")
     for skill in skills:
-        target = skills_dir / skill.name
         for dest in destinations:
             link = home / dest / skill.name
             link.parent.mkdir(parents=True, exist_ok=True)
-            if link.is_symlink() and link.readlink() != target:
+            if link.is_symlink() and link.readlink() != skill:
                 link.unlink()
             if not link.is_symlink():
-                link.symlink_to(target)
+                link.symlink_to(skill)
             paths.append(f"{dest}/{skill.name}")
-    print(f"installed {len(skills)} skills from skills.{lang} under {home}")
+    print(f"installed {len(skills)} skills from {labels} under {home}")
     for path in paths:
         print(path)
     for rel in removed:

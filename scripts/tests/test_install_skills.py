@@ -3,6 +3,7 @@
 # The public seam is the install-skills command: exit code, stdout, stderr,
 # and the symbolic links under --home. One behavior per test.
 
+import json
 import os
 import shutil
 import subprocess
@@ -37,9 +38,18 @@ def run_build(root: Path, home: Path, *extra: str) -> subprocess.CompletedProces
     )
 
 
+EDITION_ONLY = [{"path": "skills.{lang}"}]
+
+
+def write_sources(root: Path, sources: list) -> None:
+    (root / "skill-sources.json").write_text(json.dumps(sources), encoding="utf-8")
+
+
 def make_dirs() -> tuple[Path, Path]:
+    """A fixture repository whose only source is its own skills.<lang>."""
     root = Path(tempfile.mkdtemp(prefix="install-skills-test-")).resolve()
     home = Path(tempfile.mkdtemp(prefix="install-skills-home-")).resolve()
+    write_sources(root, EDITION_ONLY)
     return root, home
 
 
@@ -1122,6 +1132,191 @@ class ToolSelectionTest(unittest.TestCase):
         )
         self.assertEqual(result.stderr, "")
         self.assertEqual(home_entries(home), before)
+
+
+UPSTREAM = "vendor/up"
+WITH_UPSTREAM = [
+    {"path": "skills.{lang}"},
+    {"path": UPSTREAM, "manifest": ".claude-plugin/plugin.json", "exclude": ["gamma"]},
+]
+
+
+def write_upstream(root: Path, listed: list[str], unlisted: tuple[str, ...] = ()) -> None:
+    """An upstream checkout: skills under skills/<group>/<name>, the listed
+    ones named in its plugin.json."""
+    base = root / UPSTREAM
+    for name in [*listed, *unlisted]:
+        skill = base / "skills" / "group" / name
+        skill.mkdir(parents=True)
+        (skill / "SKILL.md").write_text(
+            f"---\nname: {name}\ndescription: Upstream.\n---\n\nbody\n", encoding="utf-8",
+        )
+    manifest = base / ".claude-plugin" / "plugin.json"
+    manifest.parent.mkdir(parents=True)
+    manifest.write_text(
+        json.dumps({"skills": [f"./skills/group/{name}" for name in listed]}),
+        encoding="utf-8",
+    )
+
+
+def upstream_target(root: Path, name: str) -> Path:
+    return root / UPSTREAM / "skills" / "group" / name
+
+
+class SourcesTest(unittest.TestCase):
+    """skill-sources.json lists where skills come from: this repository's
+    edition and upstream checkouts selected by their manifest."""
+
+    def setUp(self):
+        self.root, self.home = make_dirs()
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.addCleanup(shutil.rmtree, self.home, True)
+        write_sources(self.root, WITH_UPSTREAM)
+        write_skill(self.root, "alpha")
+
+    def assert_fails_without_change(self, result, stderr: str) -> None:
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stdout, "")
+        self.assertEqual(result.stderr, stderr)
+        self.assertEqual(home_entries(self.home), {})
+
+    def test_links_listed_upstream_skills_except_excluded_ones(self):
+        write_upstream(self.root, ["beta", "gamma"], unlisted=("draft",))
+
+        result = run_build(self.root, self.home)
+
+        self.assertEqual(result.returncode, 0, msg=result.stderr)
+        self.assertEqual(
+            result.stdout.splitlines()[0],
+            f"installed 2 skills from skills.ja, {UPSTREAM} under {self.home}",
+        )
+        for dest in DESTINATIONS:
+            directory = self.home / dest
+            self.assertEqual((directory / "alpha").readlink(), self.root / "skills.ja" / "alpha")
+            self.assertEqual((directory / "beta").readlink(), upstream_target(self.root, "beta"))
+            self.assertFalse((directory / "gamma").exists())
+            self.assertFalse((directory / "draft").exists())
+        self.assertEqual(run_build(self.root, self.home, "--check").returncode, 0)
+
+    def test_same_name_in_two_sources_names_the_own_side_to_rename(self):
+        write_upstream(self.root, ["alpha", "gamma"])
+
+        result = run_build(self.root, self.home)
+
+        self.assert_fails_without_change(
+            result,
+            f"alpha: supplied by both skills.ja and {UPSTREAM}. rename the skill in skills.ja\n",
+        )
+
+    def test_uninitialized_submodule_says_to_initialize_it(self):
+        (self.root / UPSTREAM).mkdir(parents=True)
+
+        result = run_build(self.root, self.home)
+
+        self.assert_fails_without_change(
+            result,
+            f"{UPSTREAM}: missing .claude-plugin/plugin.json. run git submodule update --init\n",
+        )
+
+    def test_manifest_entry_that_is_missing(self):
+        write_upstream(self.root, ["gamma"])
+        manifest = self.root / UPSTREAM / ".claude-plugin" / "plugin.json"
+        manifest.write_text(json.dumps({"skills": ["./skills/group/gamma", "./skills/gone"]}))
+
+        result = run_build(self.root, self.home)
+
+        self.assert_fails_without_change(
+            result,
+            f'{UPSTREAM}: .claude-plugin/plugin.json lists "./skills/gone", which is missing. fix the pin\n',
+        )
+
+    def test_exclude_must_name_a_listed_skill(self):
+        write_upstream(self.root, ["beta"])
+
+        result = run_build(self.root, self.home)
+
+        self.assert_fails_without_change(
+            result,
+            f'{UPSTREAM}: exclude names "gamma", which .claude-plugin/plugin.json does not list. '
+            "remove it from exclude\n",
+        )
+
+    def test_missing_sources_file(self):
+        (self.root / "skill-sources.json").unlink()
+
+        result = run_build(self.root, self.home)
+
+        self.assert_fails_without_change(
+            result,
+            "skill-sources.json: missing skill-sources.json. create it at the repository root\n",
+        )
+
+    def test_unknown_key(self):
+        write_sources(self.root, [{"path": "skills.{lang}", "lang": "ja"}])
+
+        result = run_build(self.root, self.home)
+
+        self.assert_fails_without_change(
+            result,
+            'skill-sources.json: unknown key "lang". use only exclude, manifest, path\n',
+        )
+
+    def test_path_outside_the_repository(self):
+        write_sources(self.root, [{"path": "../elsewhere"}])
+
+        result = run_build(self.root, self.home)
+
+        self.assert_fails_without_change(
+            result,
+            'skill-sources.json: path "../elsewhere" leaves the repository. '
+            "use a relative path inside the repository\n",
+        )
+
+    def test_a_skill_moving_from_the_edition_to_upstream_is_relinked(self):
+        write_skill(self.root, "beta")
+        write_sources(self.root, EDITION_ONLY)
+        self.assertEqual(run_build(self.root, self.home).returncode, 0)
+        shutil.rmtree(self.root / "skills.ja" / "beta")
+        write_upstream(self.root, ["beta", "gamma"])
+        write_sources(self.root, WITH_UPSTREAM)
+
+        check = run_build(self.root, self.home, "--check")
+        result = run_build(self.root, self.home)
+
+        self.assertEqual(check.returncode, 1)
+        self.assertIn("differs: .claude/skills/beta\n", check.stderr)
+        self.assertEqual(result.returncode, 0, msg=result.stderr)
+        for dest in DESTINATIONS:
+            self.assertEqual(
+                (self.home / dest / "beta").readlink(), upstream_target(self.root, "beta"),
+            )
+
+    def test_newly_excluded_upstream_skill_is_removed_as_stale(self):
+        write_upstream(self.root, ["beta", "gamma"])
+        self.assertEqual(run_build(self.root, self.home).returncode, 0)
+        sources = json.loads(json.dumps(WITH_UPSTREAM))
+        sources[1]["exclude"] = ["gamma", "beta"]
+        write_sources(self.root, sources)
+
+        result = run_build(self.root, self.home)
+
+        self.assertEqual(result.returncode, 0, msg=result.stderr)
+        self.assertIn("removed: .claude/skills/beta\n", result.stdout)
+        self.assertFalse((self.home / ".claude" / "skills" / "beta").is_symlink())
+
+    def test_upstream_links_broken_by_moving_the_repository_are_repaired(self):
+        write_upstream(self.root, ["beta", "gamma"])
+        self.assertEqual(run_build(self.root, self.home).returncode, 0)
+        moved = self.root.parent / f"{self.root.name}-moved"
+        shutil.move(self.root, moved)
+        self.addCleanup(shutil.rmtree, moved, True)
+
+        result = run_build(moved, self.home)
+
+        self.assertEqual(result.returncode, 0, msg=result.stderr)
+        self.assertEqual(
+            (self.home / ".claude" / "skills" / "beta").readlink(), upstream_target(moved, "beta"),
+        )
 
 
 if __name__ == "__main__":

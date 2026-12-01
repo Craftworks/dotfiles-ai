@@ -12,13 +12,15 @@ The contract of each script (options, error messages, reporting, tests) is in [S
 |---|---|---|
 | `build-rules` | Generates the Cursor and Claude rule files from one rule edition | `scripts/build-rules --lang en` |
 | `install-rules` | Links the generated rule files into `~/.cursor/rules/` and `~/.claude/rules/` | `scripts/install-rules --lang en` |
-| `install-skills` | Links the skills of one edition into the home skill directories | `scripts/install-skills --lang en` |
+| `install-skills` | Links the skills of one edition and of the upstream submodules into the home skill directories | `scripts/install-skills --lang en` |
 | `translate-rules` | Translates `rules.<from>/` into `rules.<to>/` (default `ja` into `en`) | `scripts/translate-rules` |
 | `translate-skills` | Translates `skills.<from>/` into `skills.<to>/` (default `ja` into `en`) | `scripts/translate-skills` |
 
 `build-rules`, `install-rules`, and `install-skills` accept `--check`, which reports drift and writes nothing. The translate scripts call `claude -p`, so you must be logged in to Claude Code.
 
 ## Typical workflow
+
+After cloning, run `git submodule update --init` once: install-skills links the upstream skills from the submodule.
 
 1. Edit the canonical source (`rules.ja/` or `skills.ja/`) and commit it
 2. Translate: `scripts/translate-rules` and `scripts/translate-skills`, then review and commit the changes under `rules.en/` and `skills.en/`

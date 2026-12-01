@@ -12,13 +12,15 @@
 |---|---|---|
 | `build-rules` | 1つのルール版から Cursor 用と Claude 用のルールファイルを生成する | `scripts/build-rules --lang en` |
 | `install-rules` | 生成したルールファイルを `~/.cursor/rules/` と `~/.claude/rules/` へリンクする | `scripts/install-rules --lang en` |
-| `install-skills` | 1つの版のスキルをホームのスキル置き場へリンクする | `scripts/install-skills --lang en` |
+| `install-skills` | 1つの版と上流の submodule のスキルをホームのスキル置き場へリンクする | `scripts/install-skills --lang en` |
 | `translate-rules` | `rules.<from>/` を `rules.<to>/` へ翻訳する（既定は `ja` から `en`） | `scripts/translate-rules` |
 | `translate-skills` | `skills.<from>/` を `skills.<to>/` へ翻訳する（既定は `ja` から `en`） | `scripts/translate-skills` |
 
 `build-rules`、`install-rules`、`install-skills` は `--check` を受け付ける。ずれを報告するだけで何も書かない。翻訳スクリプトは `claude -p` を呼ぶので、Claude Code にログインしておく必要がある。
 
 ## 典型的な作業の流れ
+
+clone した後に一度 `git submodule update --init` を実行する。install-skills は上流のスキルを submodule からリンクするため。
 
 1. 正本（`rules.ja/` か `skills.ja/`）を編集してコミットする
 2. 翻訳する：`scripts/translate-rules` と `scripts/translate-skills`。`rules.en/` と `skills.en/` の変更を確認してコミットする

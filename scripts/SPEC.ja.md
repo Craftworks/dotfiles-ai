@@ -37,15 +37,16 @@
 
 ## install-skills と install-rules
 
-目的：`skills.<lang>/<名前>/` のスキル（install-skills）、または `build-rules` が書いた配布物（install-rules）を、Cursor と Claude のホームの置き場へ、スキルまたはファイル1つにつきシンボリックリンク1本として配置する。コピーも生成もしないので、リポジトリだけが実体で、元を編集すれば再配置なしで反映される。`--tool` は実行を片方の配置先に絞る。選ばれなかった側は作らず、読まず、報告せず、そこにある問題は実行に影響しない。
+目的：`skill-sources.json` に載った供給元のスキル（install-skills）、または `build-rules` が書いた配布物（install-rules）を、Cursor と Claude のホームの置き場へ、スキルまたはファイル1つにつきシンボリックリンク1本として配置する。コピーも生成もしないので、リポジトリだけが実体で、元を編集すれば再配置なしで反映される。`--tool` は実行を片方の配置先に絞る。選ばれなかった側は作らず、読まず、報告せず、そこにある問題は実行に影響しない。
 
 契約：
 
-- スクリプトが所有するのは、このリポジトリの中を指すシンボリックリンクだけ：install-skills は任意の `skills.<lang>/`、install-rules は `.cursor/rules/` か `.claude/rules/` の配布物。実ファイルや実ディレクトリを作らず、上書きせず、消さない。他を指すリンクにも触れない。他者が持つエントリ（例：Claude Code がユーザーの claude.ai アカウントから同期したスキルを置く `~/.claude/skills/synced/`）は管理の外
+- スクリプトが所有するのは、このリポジトリの中を指すシンボリックリンクだけ：install-skills は任意の `skills.<lang>/` と `skill-sources.json` に載った供給元、install-rules は `.cursor/rules/` か `.claude/rules/` の配布物。実ファイルや実ディレクトリを作らず、上書きせず、消さない。他を指すリンクにも触れない。他者が持つエントリ（例：Claude Code がユーザーの claude.ai アカウントから同期したスキルを置く `~/.claude/skills/synced/`）は管理の外
 - リンク先はリポジトリ配下の絶対パス。リポジトリを動かすとリンクは壊れる。`--check` が報告し、通常の実行が直す
 - リンクの邪魔をする配置先のエントリ（実ファイル／実ディレクトリ、またはスクリプトが所有しないものを指すリンク）は衝突である。衝突は何かを変更する前に検出する
-- スクリプトが所有するリンクで、元が選んだ版にもう無いものは古い（stale）。通常の実行は消し、`--check` は報告する。リポジトリのファイルは残す
-- install-skills：選んだ版とは別の版を指すリンクは、通常の実行が直し、`--check` は `differs` と報告する。`skills.<lang>` 直下のサブディレクトリはすべてスキルで、`scripts/skill_source.py`（translate-skills と共有）で検証する。frontmatter は単純な `key: value` の行として読む（YAML ライブラリは使わない）。`synced` というスキル（大文字小文字を問わない）は、`claude` が選ばれた配置先のときは拒否する（Claude Code がその名を予約しているため）。`--tool cursor` だけのときは普通のスキル
+- スクリプトが所有するリンクで、元がもう供給されていないものは古い（stale）。通常の実行は消し、`--check` は報告する。リポジトリのファイルは残す
+- install-skills の供給元：スキルの出どころはリポジトリ直下の `skill-sources.json` だけが持ち、無ければエラー。供給元はリポジトリ内のパスで、`{lang}` を含むものは選んだ版を指し、直下のサブディレクトリをすべて供給する。`manifest` を持つもの（上流の submodule）は、その plugin.json の `skills` に載ったものから `exclude` を除いて供給する。`exclude` は manifest に載った名前に限る（ピンを動かしたときに古い除外へ気づくため）。上流のスキルはどの `--lang` でも同じものが入る。manifest が無いのは submodule の未初期化とみなし、初期化を促すエラーにする
+- install-skills：2つの供給元が同じ名前を供給したらエラーにし、何も変えない。ファイルで先に書いた供給元（このリポジトリ自身）の側を改名する。供給するリンク先と違う供給元や版を指すリンクは、通常の実行が直し、`--check` は `differs` と報告する。供給されるスキルはすべて `scripts/skill_source.py`（translate-skills と共有）で検証する。frontmatter は単純な `key: value` の行として読む（YAML ライブラリは使わない）。`synced` というスキル（大文字小文字を問わない）は、`claude` が選ばれた配置先のときは拒否する（Claude Code がその名を予約しているため）。`--tool cursor` だけのときは普通のスキル
 - install-rules：ルールの集合は `rules.<lang>/` のサブディレクトリ。選んだ各配置先に、そのルールの配布物が既に存在していなければならない。無ければ `build-rules` を実行するよう促すエラー
 
 非目標：ファイルのコピー、実ファイルや実ディレクトリの削除、プラグインのスキルや claude.ai 同期スキルの管理、翻訳、監視モード、Windows 対応。install-skills はルールを配置せず、install-rules は配布物を生成も削除もしない。
