@@ -667,7 +667,7 @@ class UnownedEntriesTest(unittest.TestCase):
 
 
 OWN_SKILLS = ["claude-dispatch", "git", "operator-ux", "performance", "ui-ux"]
-UPSTREAM = REPO_ROOT / "vendor" / "mattpocock-skills"
+REAL_UPSTREAM = REPO_ROOT / "vendor" / "mattpocock-skills"
 
 
 def real_skill_targets(lang: str) -> dict[str, Path]:
@@ -677,9 +677,9 @@ def real_skill_targets(lang: str) -> dict[str, Path]:
         p.name: REPO_ROOT / f"skills.{lang}" / p.name
         for p in (REPO_ROOT / f"skills.{lang}").iterdir() if p.is_dir()
     }
-    manifest = json.loads((UPSTREAM / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
+    manifest = json.loads((REAL_UPSTREAM / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
     for listed in manifest["skills"]:
-        targets[Path(listed).name] = UPSTREAM / listed
+        targets[Path(listed).name] = REAL_UPSTREAM / listed
     return targets
 
 
