@@ -3,12 +3,14 @@
 # The public seam is the install-skills command: exit code, stdout, stderr,
 # and the symbolic links under --home. One behavior per test.
 
+import importlib.machinery
 import json
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
 
@@ -71,9 +73,10 @@ def link_paths(names: list[str], destinations: tuple[str, ...] = DESTINATIONS) -
     return paths
 
 
-def install_report(home: Path, names: list[str], destinations: tuple[str, ...] = DESTINATIONS) -> str:
+def install_report(home: Path, names: list[str], destinations: tuple[str, ...] = DESTINATIONS,
+                   sources: str = "skills.ja") -> str:
     paths = link_paths(names, destinations)
-    summary = f"installed {len(names)} skills from skills.ja under {home}"
+    summary = f"installed {len(names)} skills from {sources} under {home}"
     return summary + "\n" + "".join(f"{path}\n" for path in paths)
 
 
@@ -666,56 +669,66 @@ class UnownedEntriesTest(unittest.TestCase):
         self.assertEqual(home_entries(self.home), before)
 
 
+# Pinned on purpose (ADR-0002, "ピンを上げる手順"): moving the upstream pin or
+# adding an own skill must fail here, so the change is reviewed by hand. The
+# names are literal, not read from plugin.json, so a broken manifest or
+# skill-sources.json cannot make expectation and result agree by accident.
 OWN_SKILLS = ["claude-dispatch", "git", "operator-ux", "performance", "ui-ux"]
-REAL_UPSTREAM = REPO_ROOT / "vendor" / "mattpocock-skills"
+UPSTREAM_SKILLS = [
+    "ask-matt", "code-review", "codebase-design", "diagnosing-bugs", "domain-modeling",
+    "grill-me", "grill-with-docs", "grilling", "handoff", "implement", "implement-spec",
+    "improve-codebase-architecture", "pr", "prototype", "research", "retro",
+    "setup-matt-pocock-skills", "tdd", "teach", "to-questionnaire", "to-spec",
+    "to-tickets", "triage", "wait-what", "wayfinder", "wizard", "writing-for-agents",
+]
+PINNED_SKILL_COUNT = 32
+assert len(OWN_SKILLS) + len(UPSTREAM_SKILLS) == PINNED_SKILL_COUNT
 
 
-def real_skill_targets(lang: str) -> dict[str, Path]:
-    """Every skill the repository supplies: its own edition plus every skill
-    that the pinned upstream plugin.json lists."""
-    targets = {
-        p.name: REPO_ROOT / f"skills.{lang}" / p.name
-        for p in (REPO_ROOT / f"skills.{lang}").iterdir() if p.is_dir()
-    }
-    manifest = json.loads((REAL_UPSTREAM / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
-    for listed in manifest["skills"]:
-        targets[Path(listed).name] = REAL_UPSTREAM / listed
-    return targets
+def real_supply(lang: str) -> dict[str, Path]:
+    """Skill name -> directory, resolved by install-skills itself from the
+    repository's skill-sources.json."""
+    loader = importlib.machinery.SourceFileLoader("install_skills_real", str(SCRIPT))
+    module = types.ModuleType(loader.name)
+    loader.exec_module(module)
+    sources = module.read_sources(REPO_ROOT, lang)
+    assert not isinstance(sources, str), sources
+    skills, errors = module.supplied_skills(sources)
+    assert not errors, errors
+    return {skill.name: skill for skill in skills}
 
 
-def real_report(home: Path, lang: str, names: list[str]) -> str:
-    return install_report(home, names).replace(
-        "from skills.ja", f"from skills.{lang}, vendor/mattpocock-skills"
-    )
+def real_source_labels(lang: str) -> str:
+    return f"skills.{lang}, vendor/mattpocock-skills"
 
 
 class RealSkillsTest(unittest.TestCase):
-    def test_real_skills_are_the_own_five_plus_the_upstream_27(self):
+    def test_real_skills_are_the_pinned_own_and_upstream_names(self):
         for lang in ("ja", "en"):
             with self.subTest(lang=lang):
-                targets = real_skill_targets(lang)
-                own = sorted(p.name for p in (REPO_ROOT / f"skills.{lang}").iterdir() if p.is_dir())
-                self.assertEqual(own, OWN_SKILLS)
-                self.assertEqual(len(targets), 32)
+                self.assertEqual(sorted(real_supply(lang)), sorted(OWN_SKILLS + UPSTREAM_SKILLS))
 
     def test_real_skills_link_into_a_temporary_home(self):
         for lang in ("ja", "en"):
             with self.subTest(lang=lang):
                 home = Path(tempfile.mkdtemp(prefix="install-skills-home-")).resolve()
                 self.addCleanup(shutil.rmtree, home, True)
-                targets = real_skill_targets(lang)
-                names = sorted(targets)
+                supply = real_supply(lang)
+                names = sorted(supply)
 
                 result = run_build(REPO_ROOT, home, "--lang", lang)
 
                 self.assertEqual(result.returncode, 0, msg=result.stderr)
-                self.assertEqual(result.stdout, real_report(home, lang, names))
+                self.assertEqual(
+                    result.stdout,
+                    install_report(home, names, sources=real_source_labels(lang)),
+                )
                 self.assertEqual(result.stderr, "")
                 for name in names:
                     for dest in DESTINATIONS:
                         link = home / dest / name
                         self.assertTrue(link.is_symlink(), msg=f"{dest}/{name}")
-                        self.assertEqual(link.readlink(), targets[name])
+                        self.assertEqual(link.readlink(), supply[name])
                         self.assertTrue((link / "SKILL.md").is_file(), msg=name)
 
     def test_installs_from_the_repository_containing_the_script_regardless_of_cwd(self):
@@ -723,8 +736,8 @@ class RealSkillsTest(unittest.TestCase):
         elsewhere = Path(tempfile.mkdtemp(prefix="install-skills-cwd-"))
         self.addCleanup(shutil.rmtree, home, True)
         self.addCleanup(shutil.rmtree, elsewhere, True)
-        targets = real_skill_targets("ja")
-        names = sorted(targets)
+        supply = real_supply("ja")
+        names = sorted(supply)
 
         result = subprocess.run(
             [sys.executable, str(SCRIPT), "--home", str(home), "--lang", "ja"],
@@ -733,12 +746,15 @@ class RealSkillsTest(unittest.TestCase):
         )
 
         self.assertEqual(result.returncode, 0, msg=result.stderr)
-        self.assertEqual(result.stdout, real_report(home, "ja", names))
+        self.assertEqual(
+            result.stdout,
+            install_report(home, names, sources=real_source_labels("ja")),
+        )
         self.assertEqual(result.stderr, "")
         for name in names:
             for dest in DESTINATIONS:
                 link = home / dest / name
-                self.assertEqual(link.readlink(), targets[name].resolve())
+                self.assertEqual(link.readlink(), supply[name].resolve())
 
 
 class NormalRunTest(unittest.TestCase):
