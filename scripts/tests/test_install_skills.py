@@ -666,31 +666,56 @@ class UnownedEntriesTest(unittest.TestCase):
         self.assertEqual(home_entries(self.home), before)
 
 
+OWN_SKILLS = ["claude-dispatch", "git", "operator-ux", "performance", "ui-ux"]
+UPSTREAM = REPO_ROOT / "vendor" / "mattpocock-skills"
+
+
+def real_skill_targets(lang: str) -> dict[str, Path]:
+    """Every skill the repository supplies: its own edition plus every skill
+    that the pinned upstream plugin.json lists."""
+    targets = {
+        p.name: REPO_ROOT / f"skills.{lang}" / p.name
+        for p in (REPO_ROOT / f"skills.{lang}").iterdir() if p.is_dir()
+    }
+    manifest = json.loads((UPSTREAM / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
+    for listed in manifest["skills"]:
+        targets[Path(listed).name] = UPSTREAM / listed
+    return targets
+
+
+def real_report(home: Path, lang: str, names: list[str]) -> str:
+    return install_report(home, names).replace(
+        "from skills.ja", f"from skills.{lang}, vendor/mattpocock-skills"
+    )
+
+
 class RealSkillsTest(unittest.TestCase):
+    def test_real_skills_are_the_own_five_plus_the_upstream_27(self):
+        for lang in ("ja", "en"):
+            with self.subTest(lang=lang):
+                targets = real_skill_targets(lang)
+                own = sorted(p.name for p in (REPO_ROOT / f"skills.{lang}").iterdir() if p.is_dir())
+                self.assertEqual(own, OWN_SKILLS)
+                self.assertEqual(len(targets), 32)
+
     def test_real_skills_link_into_a_temporary_home(self):
         for lang in ("ja", "en"):
             with self.subTest(lang=lang):
                 home = Path(tempfile.mkdtemp(prefix="install-skills-home-")).resolve()
                 self.addCleanup(shutil.rmtree, home, True)
-                names = sorted(
-                    p.name for p in (REPO_ROOT / f"skills.{lang}").iterdir() if p.is_dir()
-                )
+                targets = real_skill_targets(lang)
+                names = sorted(targets)
 
                 result = run_build(REPO_ROOT, home, "--lang", lang)
 
                 self.assertEqual(result.returncode, 0, msg=result.stderr)
-                self.assertEqual(
-                    result.stdout,
-                    install_report(home, names).replace("skills.ja", f"skills.{lang}"),
-                )
+                self.assertEqual(result.stdout, real_report(home, lang, names))
                 self.assertEqual(result.stderr, "")
-                self.assertGreater(len(names), 0)
                 for name in names:
-                    target = REPO_ROOT / f"skills.{lang}" / name
                     for dest in DESTINATIONS:
                         link = home / dest / name
                         self.assertTrue(link.is_symlink(), msg=f"{dest}/{name}")
-                        self.assertEqual(link.readlink(), target)
+                        self.assertEqual(link.readlink(), targets[name])
                         self.assertTrue((link / "SKILL.md").is_file(), msg=name)
 
     def test_installs_from_the_repository_containing_the_script_regardless_of_cwd(self):
@@ -698,9 +723,8 @@ class RealSkillsTest(unittest.TestCase):
         elsewhere = Path(tempfile.mkdtemp(prefix="install-skills-cwd-"))
         self.addCleanup(shutil.rmtree, home, True)
         self.addCleanup(shutil.rmtree, elsewhere, True)
-        names = sorted(
-            p.name for p in (REPO_ROOT / "skills.ja").iterdir() if p.is_dir()
-        )
+        targets = real_skill_targets("ja")
+        names = sorted(targets)
 
         result = subprocess.run(
             [sys.executable, str(SCRIPT), "--home", str(home), "--lang", "ja"],
@@ -709,13 +733,12 @@ class RealSkillsTest(unittest.TestCase):
         )
 
         self.assertEqual(result.returncode, 0, msg=result.stderr)
-        self.assertEqual(result.stdout, install_report(home, names))
+        self.assertEqual(result.stdout, real_report(home, "ja", names))
         self.assertEqual(result.stderr, "")
         for name in names:
-            target = (REPO_ROOT / "skills.ja" / name).resolve()
             for dest in DESTINATIONS:
                 link = home / dest / name
-                self.assertEqual(link.readlink(), target)
+                self.assertEqual(link.readlink(), targets[name].resolve())
 
 
 class NormalRunTest(unittest.TestCase):

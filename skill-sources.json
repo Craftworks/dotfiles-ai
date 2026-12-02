@@ -1,3 +1,4 @@
 [
-  {"path": "skills.{lang}"}
+  {"path": "skills.{lang}"},
+  {"path": "vendor/mattpocock-skills", "manifest": ".claude-plugin/plugin.json"}
 ]
