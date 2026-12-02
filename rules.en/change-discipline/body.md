@@ -18,6 +18,10 @@
 - Put each statement of fact in one place and reference it from elsewhere. Don't repeat it for the reader's sake. However, items used for judgment (checklists and criteria) should be self-contained so they can be judged on the spot
 - For command descriptions (a one-line purpose, options, default values), the command's --help is the source of truth. Don't copy them into documents
 - Don't give work artifacts permanent file names
+- Don't weaken tests to make them pass (rewriting expected values, deleting assertions, skipping or disabling). If you judge that the expected value is wrong, stop implementing, show the approver which expected value you would change and why, and change it only after getting agreement
+- Place tests on the behavior of the public surface, and don't verify internal calls or structure. Before writing tests, write out the seams and confirm them with the approver
+- If the spec defines the format of errors (name, cause, next action), tests pin down that wording as well. Verify the "process only after everything is gathered" property in a case where valid and invalid items are mixed
+- Turn real failures into test cases that reproduce them before fixing, and keep them as regression assets
 
 ## Robustness gate
 
@@ -40,6 +44,7 @@
 - The diff contains no secrets or careless broad permissions
 - The spec is compressed to the level of a contract. Don't leave details the tests already pin down (error messages, report formats, enumerations of cases)
 - Criterion for keeping or cutting a sentence: if you can imagine an implementation that violates the sentence yet passes all the tests, either keep the sentence as a contract or strengthen the tests first
+- Before reporting completion, run the entire test suite, and attach the command you ran and its result to the report. List failures by test name, not by count, and don't omit failures that seem unrelated to the change
 
 ## Maintaining rules and skills
 
@@ -48,3 +53,8 @@
 ## Stage transitions
 
 - When a skill's work is finished, hand over that skill's deliverable and stop. Make any proposal to move on to the next stage (specification, ticketing, implementation) a separate question from the confirmation of completion, and if any stage would be skipped, name it explicitly
+
+## Review
+
+- Call code-review only once per piece of work. Fix the review's findings without calling the calling skill (such as implement) again, and don't let reviews cycle
+- A subagent launched by code-review must not launch code-review

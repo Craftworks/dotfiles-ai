@@ -6,7 +6,6 @@
 - Keep related code close together (code that changes for the same reason lives together)
 - Keep functions/modules sized so that they change for one main reason
 - For public surfaces (functions, types, APIs), leave comments on the contract, invariants, and non-obvious trade-offs (required). For difficult spots, leave a short note on "why". Do not write obvious "what" comments or restatements of the code
-- For testing policy (allocation, order, style), `testing.mdc` is the authority
 
 ## Don't
 
